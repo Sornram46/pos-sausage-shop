@@ -1,8 +1,8 @@
 import 'server-only'
 import { createNeonAuth } from '@neon/auth/next/server'
-import { NEON_AUTH_SESSION_COOKIE_NAME } from '@neon/auth/server'
+import { createAuthServer, NEON_AUTH_SESSION_COOKIE_NAME } from '@neon/auth/server'
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import type { Command, ShopUser, Store } from './pos'
 
 const databaseUrl = process.env.DATABASE_URL?.trim()
@@ -22,6 +22,32 @@ export function getAuth() {
   return auth
 }
 
+export async function getRegistrationAuth() {
+  if (!authUrl || !cookieSecret || databaseMode !== 'neon') throw new Error('การตั้งค่า Neon ยังไม่ครบ')
+  const requestHeaders = await headers()
+  const origin = requestHeaders.get('origin') || requestHeaders.get('referer')?.split('/').slice(0, 3).join('/') || ''
+  // Keep any signup or verification session on the server until it is revoked.
+  const registrationCookies = new Map<string, string>()
+  const client = createAuthServer({
+    baseUrl: authUrl,
+    cookieSecret,
+    context: () => ({
+      getCookies: () => [...registrationCookies].map(([name, value]) => `${name}=${value}`).join('; '),
+      setCookie: (name, value) => { registrationCookies.set(name, value) },
+      getHeader: (name) => requestHeaders.get(name),
+      getOrigin: () => origin,
+      getFramework: () => 'nextjs',
+    }),
+  })
+  return {
+    client,
+    callbackURL: origin ? new URL('/', origin).href : undefined,
+    async endSession() {
+      if (registrationCookies.get(NEON_AUTH_SESSION_COOKIE_NAME)) await client.signOut().catch(() => undefined)
+    },
+  }
+}
+
 export async function getShopUser(): Promise<ShopUser | null> {
   if (!(await cookies()).has(NEON_AUTH_SESSION_COOKIE_NAME)) return null
   const { data, error } = await getAuth().getSession()
@@ -29,7 +55,7 @@ export async function getShopUser(): Promise<ShopUser | null> {
   return data?.user ? { id: data.user.id, email: data.user.email } : null
 }
 
-function getSql() {
+export function getSql() {
   if (!databaseUrl || databaseMode !== 'neon') throw new Error('การตั้งค่า Neon ยังไม่ครบ')
   sql ??= neon(databaseUrl)
   return sql
