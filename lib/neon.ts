@@ -69,5 +69,9 @@ export async function snapshot(owner: string, day: string): Promise<Store> {
 
 export async function applyCommand(owner: string, command: Command) {
   const query = getSql()
+  if (command.type === 'item') {
+    await query`select tao_pos.save_stock_item(${owner}::text, ${JSON.stringify(command.item)}::jsonb)`
+    return
+  }
   await query`select tao_pos.apply(${owner}::text, ${JSON.stringify(command)}::jsonb)`
 }

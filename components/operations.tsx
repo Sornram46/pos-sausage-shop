@@ -58,6 +58,7 @@ export function Inventory({ store, day, setDay, busy, commit }: Base) {
   const id = useRef('')
   const low = store.stock.filter((item) => item.balance <= item.low).length
   const movements = store.movements.filter((item) => today(new Date(item.created_at)) === day)
+  const existingItem = store.stock.find((item) => item.id === editor?.id)
 
   function openAdjust(item: Stock) {
     setAdjust(item); setDirection(1); setAmount(''); setDescription(''); id.current = crypto.randomUUID()
@@ -81,13 +82,17 @@ export function Inventory({ store, day, setDay, busy, commit }: Base) {
       <div className="section-toolbar"><div><h2>ประวัติการเคลื่อนไหว</h2><p>{thaiDate(day)}</p></div><DateInput day={day} setDay={setDay} /></div>
       {movements.length ? <div className="table-scroll"><table><thead><tr><th>วัตถุดิบ</th><th>รายการ</th><th>เวลา</th><th className="number-cell">จำนวน</th></tr></thead><tbody>{movements.map((entry) => {
         const item = store.stock.find((row) => row.id === entry.item_id)
-        return <tr key={entry.id}><td><strong>{item?.name ?? entry.item_id}</strong></td><td>{entry.description}</td><td>{thaiTime(entry.created_at)} น.</td><td className={`number-cell ${entry.delta > 0 ? 'positive' : 'negative'}`}>{entry.delta > 0 ? '+' : ''}{quantity(entry.delta)} {item?.unit}</td></tr>
+        return <tr key={entry.id}><td><strong>{item?.name ?? entry.item_id}</strong></td><td>{entry.description}</td><td>{thaiTime(entry.created_at)} น.</td><td className={`number-cell ${entry.delta > 0 ? 'positive' : 'negative'}`}>{entry.delta > 0 ? '+' : ''}{quantity(entry.delta)} {entry.unit ?? item?.unit}</td></tr>
       })}</tbody></table></div> : <div className="table-empty"><ArrowLeftRight size={30} /><strong>ยังไม่มีการเคลื่อนไหวในวันนี้</strong></div>}
     </div>
 
-    {editor && <Modal title={store.stock.some((item) => item.id === editor.id) ? 'แก้ไขวัตถุดิบ' : 'เพิ่มวัตถุดิบ'} busy={busy} onClose={() => setEditor(null)}>
+    {editor && <Modal title={existingItem ? 'แก้ไขวัตถุดิบ' : 'เพิ่มวัตถุดิบ'} busy={busy} onClose={() => setEditor(null)}>
       <form className="form-stack" onSubmit={async (event) => { event.preventDefault(); if (editor.name.trim() && editor.unit.trim() && await commit({ type: 'item', item: { ...editor, name: editor.name.trim(), unit: editor.unit.trim() } })) setEditor(null) }}>
-        <div className="form-grid"><Field label="ชื่อวัตถุดิบ"><input required autoFocus maxLength={80} value={editor.name} onChange={(event) => setEditor({ ...editor, name: event.target.value })} /></Field><Field label="หน่วยนับ"><input required maxLength={24} placeholder="เช่น กก. หรือ ใบ" readOnly={store.stock.some((item) => item.id === editor.id)} value={editor.unit} onChange={(event) => setEditor({ ...editor, unit: event.target.value })} /></Field></div>
+        <div className="form-grid">
+          <Field label="ชื่อวัตถุดิบ"><input required autoFocus maxLength={80} value={editor.name} onChange={(event) => setEditor({ ...editor, name: event.target.value })} /></Field>
+          <Field label="หน่วยนับ"><input required maxLength={24} placeholder="เช่น แพ็ก กล่อง กก." aria-describedby={existingItem ? 'stock-unit-hint' : undefined} value={editor.unit} onChange={(event) => setEditor({ ...editor, unit: event.target.value })} /></Field>
+        </div>
+        {existingItem && <p id="stock-unit-hint" className="muted">การเปลี่ยนชื่อหน่วยใช้ตัวเลขยอดคงเหลือ จุดเตือน และอัตราตัดสต็อกเดิม</p>}
         <Field label="เตือนเมื่อเหลือไม่เกิน"><input required type="number" step="0.001" min="0" max="999999999" value={editor.low} onChange={(event) => setEditor({ ...editor, low: Number(event.target.value) })} /></Field>
         <div className="form-grid"><Field label="จำนวนที่ตัดต่อไส้กรอก 1 ลูก"><input required type="number" step="0.001" min="0" max="999999999" value={editor.per_piece} onChange={(event) => setEditor({ ...editor, per_piece: Number(event.target.value) })} /></Field><Field label="จำนวนที่ตัดต่อ 1 ชุด"><input required type="number" step="0.001" min="0" max="999999999" value={editor.per_set} onChange={(event) => setEditor({ ...editor, per_set: Number(event.target.value) })} /></Field></div>
         <p className="muted">ใส่ 0 หากเบิกด้วยตนเอง</p><button type="submit" className="button primary" disabled={busy}>บันทึกวัตถุดิบ</button>

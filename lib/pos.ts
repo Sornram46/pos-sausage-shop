@@ -6,7 +6,7 @@ export type CartLine = { preset: string | null; pieces: number; count: number }
 export type OrderLine = CartLine & { name: string; amount: number }
 export type Order = { id: string; number: number; created_at: string; lines: OrderLine[]; total: number; paid: number; payment: Payment; note: string; voided_at: string | null; void_reason: string; usage: Record<string, number> }
 export type Entry = { id: string; day: string; created_at: string; kind: 'income' | 'expense'; category: string; description: string; amount: number }
-export type Movement = { id: string; created_at: string; item_id: string; delta: number; description: string }
+export type Movement = { id: string; created_at: string; item_id: string; delta: number; description: string; unit?: string | null }
 export type Store = { settings: Settings; stock: Stock[]; orders: Order[]; entries: Entry[]; movements: Movement[] }
 export type ShopUser = { id: string; email: string }
 export type Command =
@@ -70,7 +70,10 @@ export function applyDemo(store: Store, command: Command): Store {
       const current = store.stock.find((item) => item.id === command.item.id)
       const item = { ...command.item, balance: current?.balance ?? 0 }
       const stock = current ? store.stock.map((row) => row.id === item.id ? item : row) : [...store.stock, item]
-      return { ...store, stock }
+      const movements = current && current.unit !== item.unit
+        ? store.movements.map((entry) => entry.item_id === item.id && entry.unit == null ? { ...entry, unit: current.unit } : entry)
+        : store.movements
+      return { ...store, stock, movements }
     }
     case 'adjust': {
       if (store.movements.some((item) => item.id === command.id)) return store
