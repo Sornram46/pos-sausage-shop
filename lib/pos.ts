@@ -1,6 +1,7 @@
 export type Preset = { id: string; name: string; pieces: number; amount: number }
 export type Settings = { name: string; product: string; unitPrice: number; minimum: number; presets: Preset[]; cash: boolean; transfer: boolean }
-export type Stock = { id: string; name: string; unit: string; balance: number; low: number; per_piece: number; per_set: number }
+export type StockItemInput = { id: string; name: string; unit: string; low: number; per_piece: number; per_set: number }
+export type Stock = StockItemInput & { balance: number; archived_at?: string | null }
 export type Payment = 'cash' | 'transfer'
 export type CartLine = { preset: string | null; pieces: number; count: number }
 export type OrderLine = CartLine & { name: string; amount: number }
@@ -13,7 +14,8 @@ export type Command =
   | { type: 'checkout'; id: string; lines: CartLine[]; total: number; paid: number; payment: Payment; note: string }
   | { type: 'void'; id: string; reason: string }
   | { type: 'settings'; settings: Settings }
-  | { type: 'item'; item: Omit<Stock, 'balance'> }
+  | { type: 'item'; item: StockItemInput }
+  | { type: 'delete-item'; itemId: string }
   | { type: 'adjust'; id: string; itemId: string; delta: number; description: string }
   | { type: 'entry'; entry: Omit<Entry, 'created_at'> }
 
@@ -68,6 +70,7 @@ export function applyDemo(store: Store, command: Command): Store {
       return { ...store, settings: command.settings }
     case 'item': {
       const current = store.stock.find((item) => item.id === command.item.id)
+      if (current?.archived_at) throw new Error('วัตถุดิบนี้ถูกลบแล้ว')
       const item = { ...command.item, balance: current?.balance ?? 0 }
       const stock = current ? store.stock.map((row) => row.id === item.id ? item : row) : [...store.stock, item]
       const movements = current && current.unit !== item.unit
@@ -75,9 +78,16 @@ export function applyDemo(store: Store, command: Command): Store {
         : store.movements
       return { ...store, stock, movements }
     }
+    case 'delete-item': {
+      const item = store.stock.find((row) => row.id === command.itemId)
+      if (!item) throw new Error('ไม่พบวัตถุดิบ')
+      if (item.archived_at) return store
+      return { ...store, stock: store.stock.map((row) => row.id === item.id ? { ...row, archived_at: now } : row) }
+    }
     case 'adjust': {
       if (store.movements.some((item) => item.id === command.id)) return store
       const item = store.stock.find((row) => row.id === command.itemId)
+      if (item?.archived_at) throw new Error('วัตถุดิบนี้ถูกลบแล้ว')
       if (!item || !command.delta || item.balance + command.delta < 0) throw new Error('จำนวนสต็อกไม่เพียงพอ')
       return {
         ...store,
@@ -98,6 +108,7 @@ export function applyDemo(store: Store, command: Command): Store {
       const sets = lines.reduce((sum, line) => sum + line.count, 0)
       const order: Order = { id: command.id, number: (store.orders[0]?.number ?? 0) + 1, created_at: now, lines, total, paid: command.paid, payment: command.payment, note: command.note, voided_at: null, void_reason: '', usage: {} }
       const stock = store.stock.map((item) => {
+        if (item.archived_at) return item
         const used = roundStock(item.per_piece * pieces + item.per_set * sets)
         if (used > item.balance) throw new Error(`สต็อก ${item.name} ไม่เพียงพอ`)
         if (used > 0) order.usage[item.id] = used

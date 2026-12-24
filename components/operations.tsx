@@ -1,8 +1,8 @@
 'use client'
 
-import { ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, CalendarDays, CircleAlert, Coins, Package, Pencil, Plus, ReceiptText, Search, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, CalendarDays, CircleAlert, Coins, Package, Pencil, Plus, ReceiptText, Search, Trash2, Wallet } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
-import { baht, orderNumber, paymentText, quantity, roundStock, satang, thaiDate, thaiTime, today, type Command, type Entry, type Order, type Stock, type Store } from '@/lib/pos'
+import { baht, orderNumber, paymentText, quantity, roundStock, satang, thaiDate, thaiTime, today, type Command, type Entry, type Order, type Stock, type StockItemInput, type Store } from '@/lib/pos'
 import { Field, Heading, Modal } from './ui'
 
 type Base = { store: Store; day: string; setDay: (day: string) => void; busy: boolean; commit: (command: Command) => Promise<boolean> }
@@ -46,17 +46,19 @@ export function Orders({ store, day, setDay, busy, commit }: Base) {
   </section>
 }
 
-const emptyItem: Omit<Stock, 'balance'> = { id: '', name: '', unit: '', low: 0, per_piece: 0, per_set: 0 }
+const emptyItem: StockItemInput = { id: '', name: '', unit: '', low: 0, per_piece: 0, per_set: 0 }
 
 export function Inventory({ store, day, setDay, busy, commit }: Base) {
   const [stockFilter, setStockFilter] = useState(false)
-  const [editor, setEditor] = useState<Omit<Stock, 'balance'> | null>(null)
+  const [editor, setEditor] = useState<StockItemInput | null>(null)
   const [adjust, setAdjust] = useState<Stock | null>(null)
+  const [deleting, setDeleting] = useState<Stock | null>(null)
   const [direction, setDirection] = useState(1)
   const [amount, setAmount] = useState('')
   const [description, setDescription] = useState('')
   const id = useRef('')
-  const low = store.stock.filter((item) => item.balance <= item.low).length
+  const activeStock = store.stock.filter((item) => !item.archived_at)
+  const low = activeStock.filter((item) => item.balance <= item.low).length
   const movements = store.movements.filter((item) => today(new Date(item.created_at)) === day)
   const existingItem = store.stock.find((item) => item.id === editor?.id)
 
@@ -69,14 +71,14 @@ export function Inventory({ store, day, setDay, busy, commit }: Base) {
   return <section className="workspace">
     <Heading title="จัดการสต็อก" description="รับเข้า เบิกออก และกำหนดการตัดสต็อกเมื่อขาย" action={<button className="button primary" onClick={() => setEditor({ ...emptyItem, id: crypto.randomUUID() })}><Plus size={19} /> เพิ่มวัตถุดิบ</button>} />
     <div className="surface">
-      <div className="section-toolbar"><div><h2>วัตถุดิบและอุปกรณ์</h2><p>{store.stock.length} รายการ · ใกล้หมด {low} รายการ</p></div><button className={`button secondary ${stockFilter ? 'filter-on' : ''}`} aria-pressed={stockFilter} onClick={() => setStockFilter(!stockFilter)}><CircleAlert size={17} /> ใกล้หมด</button></div>
+      <div className="section-toolbar"><div><h2>วัตถุดิบและอุปกรณ์</h2><p>{activeStock.length} รายการ · ใกล้หมด {low} รายการ</p></div><button className={`button secondary ${stockFilter ? 'filter-on' : ''}`} aria-pressed={stockFilter} onClick={() => setStockFilter(!stockFilter)}><CircleAlert size={17} /> ใกล้หมด</button></div>
       <div className="table-scroll"><table><thead><tr><th>รายการ</th><th>คงเหลือ</th><th>เตือนที่</th><th>ตัดต่อ 1 ลูก / ชุด</th><th>สถานะ</th><th className="table-action">จัดการ</th></tr></thead><tbody>
-        {store.stock.filter((item) => !stockFilter || item.balance <= item.low).map((item) => <tr key={item.id}>
+        {activeStock.filter((item) => !stockFilter || item.balance <= item.low).map((item) => <tr key={item.id}>
           <td><strong>{item.name}</strong></td><td><strong>{quantity(item.balance)}</strong> {item.unit}</td><td>{quantity(item.low)} {item.unit}</td><td>{quantity(item.per_piece)} / {quantity(item.per_set)} {item.unit}</td><td><span className={`pill ${item.balance <= item.low ? 'warning' : 'good'}`}>{icon(item)}{item.balance === 0 ? 'หมด' : item.balance <= item.low ? 'ใกล้หมด' : 'พร้อมใช้'}</span></td>
-          <td className="table-action"><div className="row-actions"><button className="button secondary compact" onClick={() => openAdjust(item)}><ArrowLeftRight size={15} /> ปรับยอด</button><button className="icon-button" aria-label={`แก้ไข ${item.name}`} onClick={() => setEditor(item)}><Pencil size={17} /></button></div></td>
+          <td className="table-action"><div className="row-actions"><button className="button secondary compact" onClick={() => openAdjust(item)}><ArrowLeftRight size={15} /> ปรับยอด</button><button className="icon-button" aria-label={`แก้ไข ${item.name}`} onClick={() => setEditor(item)}><Pencil size={17} /></button><button type="button" className="icon-button" aria-label={`ลบ ${item.name}`} onClick={() => setDeleting(item)}><Trash2 size={17} /></button></div></td>
         </tr>)}
       </tbody></table></div>
-      {stockFilter && !low && <div className="table-empty"><Package size={32} /><strong>ไม่มีวัตถุดิบใกล้หมด</strong></div>}
+      {(!activeStock.length || (stockFilter && !low)) && <div className="table-empty"><Package size={32} /><strong>{activeStock.length ? 'ไม่มีวัตถุดิบใกล้หมด' : 'ยังไม่มีวัตถุดิบหรืออุปกรณ์'}</strong></div>}
     </div>
     <div className="surface">
       <div className="section-toolbar"><div><h2>ประวัติการเคลื่อนไหว</h2><p>{thaiDate(day)}</p></div><DateInput day={day} setDay={setDay} /></div>
@@ -104,6 +106,18 @@ export function Inventory({ store, day, setDay, busy, commit }: Base) {
         <div className="tabs"><button type="button" className={direction === 1 ? 'active' : ''} aria-pressed={direction === 1} onClick={() => setDirection(1)}><ArrowDownLeft size={18} /> รับเข้า</button><button type="button" className={direction === -1 ? 'active' : ''} aria-pressed={direction === -1} onClick={() => setDirection(-1)}><ArrowUpRight size={18} /> เบิกออก</button></div>
         <Field label={`จำนวน (${adjust.unit})`}><input autoFocus required type="number" min="0.001" max={direction === -1 ? adjust.balance : 99999999} step="0.001" value={amount} onChange={(event) => setAmount(event.target.value)} /></Field><Field label="เหตุผลหรือหมายเหตุ"><input required placeholder="เช่น รับจากผู้ขาย" maxLength={240} value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
         <button type="submit" className="button primary" disabled={busy || !description.trim()}>บันทึกการปรับยอด</button>
+      </form>
+    </Modal>}
+    {deleting && <Modal title={`ลบ ${deleting.name}`} busy={busy} onClose={() => setDeleting(null)}>
+      <form className="form-stack" onSubmit={async (event) => {
+        event.preventDefault()
+        if (await commit({ type: 'delete-item', itemId: deleting.id })) setDeleting(null)
+      }}>
+        <p>รายการนี้จะถูกนำออกจากสต็อกและหยุดตัดอัตโนมัติเมื่อขาย ประวัติการเคลื่อนไหวยังดูย้อนหลังได้</p>
+        <div className="form-grid">
+          <button type="button" className="button secondary" autoFocus disabled={busy} onClick={() => setDeleting(null)}>ยกเลิก</button>
+          <button type="submit" className="button danger" disabled={busy}>ยืนยันลบ</button>
+        </div>
       </form>
     </Modal>}
   </section>

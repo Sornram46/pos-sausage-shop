@@ -37,7 +37,7 @@ export default function PosApp({ mode, initialUser, initialError }: { mode: 'dem
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const inFlight = useRef(false)
-  const low = store.stock.filter((item) => item.balance <= item.low).length
+  const low = store.stock.filter((item) => !item.archived_at && item.balance <= item.low).length
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -118,7 +118,8 @@ export default function PosApp({ mode, initialUser, initialError }: { mode: 'dem
       if (demoMode) setStore(await changeDemo(command))
       else if (user) { await changeCloud(command, user.id); setRefresh((value) => value + 1) }
       else return false
-      if (command.type !== 'checkout') setNotice(command.type === 'void' ? 'ยกเลิกออเดอร์แล้ว' : 'บันทึกข้อมูลแล้ว')
+      if (command.type === 'delete-item') setNotice('ลบวัตถุดิบแล้ว')
+      else if (command.type !== 'checkout') setNotice(command.type === 'void' ? 'ยกเลิกออเดอร์แล้ว' : 'บันทึกข้อมูลแล้ว')
       return true
     } catch (cause) {
       if (cause instanceof CloudError && cause.status === 401) resetUser(cause.message)
